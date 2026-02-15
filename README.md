@@ -8,6 +8,8 @@ Prevent accidental secret exposure and maintain clean git history with automated
 - **📁 Block .env Files** - Prevents `.env`, `.env.local`, `.env.production` from being committed
 - **🔑 Pattern Detection** - Recognizes AWS keys, GitHub tokens, OpenAI keys, and more
 - **🤖 Clean Commits** - Blocks AI/Claude references in commit messages
+- **🛡️ Pre-push Guard** - Final check scans ALL commits for AI contributor references before push
+- **🌐 Global Install** - One command to protect ALL your git repos
 - **⚡ Claude Code Skill** - Integrates with Claude Code for automatic enforcement
 
 ## What Gets Blocked
@@ -35,14 +37,21 @@ Prevent accidental secret exposure and maintain clean git history with automated
 
 ## Installation
 
-### Quick Install (Recommended)
+### Quick Install — Global (Recommended)
+
+Protects ALL your git repos with one command:
 
 ```bash
-# Clone the repository
 git clone https://github.com/Muminur/secret-push-block-github.git
-cd secret-push-block-github
+bash secret-push-block-github/install.sh --global
+```
 
-# Run installer (from your project directory)
+This sets `git config --global core.hooksPath` to `~/.git-hooks/`, so every repo on your machine gets protected automatically.
+
+### Quick Install — Per Project
+
+```bash
+git clone https://github.com/Muminur/secret-push-block-github.git
 cd /path/to/your/project
 bash /path/to/secret-push-block-github/install.sh
 
@@ -55,8 +64,6 @@ powershell -ExecutionPolicy Bypass -File C:\path\to\secret-push-block-github\ins
 
 #### 1. Install Claude Code Skill (Global)
 
-Copy the skill file to your Claude Code commands directory:
-
 ```bash
 # macOS/Linux
 mkdir -p ~/.claude/commands
@@ -67,20 +74,26 @@ mkdir -Force "$env:USERPROFILE\.claude\commands"
 copy claude-skill\github-guardrails.md "$env:USERPROFILE\.claude\commands\"
 ```
 
-#### 2. Install Git Hooks (Per Project)
+#### 2. Install Git Hooks
 
-**For projects using Husky:**
+**Global (all repos):**
 ```bash
-cp hooks/pre-commit .husky/
-cp hooks/commit-msg .husky/
-chmod +x .husky/pre-commit .husky/commit-msg
+mkdir -p ~/.git-hooks
+cp hooks/pre-commit hooks/commit-msg hooks/pre-push ~/.git-hooks/
+chmod +x ~/.git-hooks/pre-commit ~/.git-hooks/commit-msg ~/.git-hooks/pre-push
+git config --global core.hooksPath ~/.git-hooks
 ```
 
-**For standard Git projects:**
+**Per project (Husky):**
 ```bash
-cp hooks/pre-commit .git/hooks/
-cp hooks/commit-msg .git/hooks/
-chmod +x .git/hooks/pre-commit .git/hooks/commit-msg
+cp hooks/pre-commit hooks/commit-msg hooks/pre-push .husky/
+chmod +x .husky/pre-commit .husky/commit-msg .husky/pre-push
+```
+
+**Per project (standard Git):**
+```bash
+cp hooks/pre-commit hooks/commit-msg hooks/pre-push .git/hooks/
+chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push
 ```
 
 ## Usage
@@ -119,7 +132,7 @@ Files blocked:
 Fix: Remove with 'git reset HEAD <file>'
 ```
 
-### Example: Blocked AI Reference
+### Example: Blocked AI Reference in Commit
 ```bash
 $ git commit -m "feat: add feature (Claude helped)"
 
@@ -129,6 +142,20 @@ Your message:
   feat: add feature (Claude helped)
 
 Fix: Rewrite commit message without AI references.
+```
+
+### Example: Blocked AI Contributor on Push
+```bash
+$ git push origin main
+
+🔒 Running pre-push checks...
+
+❌ ERROR: AI/Claude references found in commits being pushed!
+
+Violations:
+Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+Fix: Rewrite commit messages to remove AI references.
 ```
 
 ### Example: Successful Commit
@@ -182,10 +209,11 @@ Claude Code will follow these rules in every session where the skill is installe
 secret-push-block-github/
 ├── hooks/
 │   ├── pre-commit      # Scans for secrets and .env files
-│   └── commit-msg      # Blocks AI references in commits
+│   ├── commit-msg      # Blocks AI references in commits
+│   └── pre-push        # Final guard — scans all commits before push
 ├── claude-skill/
 │   └── github-guardrails.md  # Claude Code skill file
-├── install.sh          # Bash installer
+├── install.sh          # Bash installer (supports --global)
 ├── install.ps1         # PowerShell installer (Windows)
 └── README.md           # This file
 ```

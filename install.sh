@@ -12,13 +12,29 @@ echo "================================="
 echo ""
 
 # -----------------------------------------------------------------------------
-# Detect OS and set paths
+# Parse arguments
+# -----------------------------------------------------------------------------
+INSTALL_MODE="local"  # default: local (per-project)
+for arg in "$@"; do
+  case "$arg" in
+    --global) INSTALL_MODE="global" ;;
+    --local)  INSTALL_MODE="local" ;;
+    --help|-h)
+      echo "Usage: install.sh [--global|--local]"
+      echo ""
+      echo "  --global  Install hooks globally for ALL git repos"
+      echo "  --local   Install hooks for current repo only (default)"
+      echo ""
+      exit 0
+      ;;
+  esac
+done
+
+# -----------------------------------------------------------------------------
+# Detect paths
 # -----------------------------------------------------------------------------
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "win32" || "$OSTYPE" == "cygwin" ]]; then
-  CLAUDE_DIR="$USERPROFILE/.claude"
-  if [ -z "$USERPROFILE" ]; then
-    CLAUDE_DIR="$HOME/.claude"
-  fi
+  CLAUDE_DIR="${USERPROFILE:-$HOME}/.claude"
 else
   CLAUDE_DIR="$HOME/.claude"
 fi
@@ -44,9 +60,34 @@ fi
 echo ""
 
 # -----------------------------------------------------------------------------
-# Install Git Hooks (if in a git repository)
+# Install Git Hooks
 # -----------------------------------------------------------------------------
-if [ -d ".git" ]; then
+if [ "$INSTALL_MODE" = "global" ]; then
+  # Global installation: set up shared hooks directory
+  GLOBAL_HOOKS_DIR="$HOME/.git-hooks"
+  echo "📁 Installing Git hooks GLOBALLY to $GLOBAL_HOOKS_DIR..."
+
+  mkdir -p "$GLOBAL_HOOKS_DIR"
+
+  # Copy all hooks
+  for hook in pre-commit commit-msg pre-push; do
+    if [ -f "$SCRIPT_DIR/hooks/$hook" ]; then
+      cp "$SCRIPT_DIR/hooks/$hook" "$GLOBAL_HOOKS_DIR/"
+      chmod +x "$GLOBAL_HOOKS_DIR/$hook"
+      echo "   ✅ Installed: $GLOBAL_HOOKS_DIR/$hook"
+    fi
+  done
+
+  # Set global hooks path
+  git config --global core.hooksPath "$GLOBAL_HOOKS_DIR"
+  echo ""
+  echo "   ✅ Set git config --global core.hooksPath = $GLOBAL_HOOKS_DIR"
+  echo ""
+  echo "   ⚠️  Global hooks now apply to ALL git repositories."
+  echo "   ⚠️  Per-repo .git/hooks/ will be IGNORED unless you unset this."
+  echo "   ⚠️  To disable: git config --global --unset core.hooksPath"
+
+elif [ -d ".git" ]; then
   echo "📁 Installing Git hooks to current repository..."
 
   # Check for Husky
@@ -58,24 +99,22 @@ if [ -d ".git" ]; then
     echo "   📦 Installing to .git/hooks/"
   fi
 
-  cp "$SCRIPT_DIR/hooks/pre-commit" "$HOOKS_DIR/"
-  cp "$SCRIPT_DIR/hooks/commit-msg" "$HOOKS_DIR/"
-  chmod +x "$HOOKS_DIR/pre-commit" "$HOOKS_DIR/commit-msg"
-
-  echo "   ✅ Installed: pre-commit hook"
-  echo "   ✅ Installed: commit-msg hook"
+  for hook in pre-commit commit-msg pre-push; do
+    if [ -f "$SCRIPT_DIR/hooks/$hook" ]; then
+      cp "$SCRIPT_DIR/hooks/$hook" "$HOOKS_DIR/"
+      chmod +x "$HOOKS_DIR/$hook"
+      echo "   ✅ Installed: $hook hook"
+    fi
+  done
 else
   echo "⚠️  Not in a git repository. Skipping git hooks installation."
   echo "   To install hooks later, run from your project root:"
   echo ""
-  echo "   # For Husky projects:"
-  echo "   cp hooks/pre-commit .husky/"
-  echo "   cp hooks/commit-msg .husky/"
+  echo "   # For global installation (all repos):"
+  echo "   bash $SCRIPT_DIR/install.sh --global"
   echo ""
-  echo "   # For standard git:"
-  echo "   cp hooks/pre-commit .git/hooks/"
-  echo "   cp hooks/commit-msg .git/hooks/"
-  echo "   chmod +x .git/hooks/pre-commit .git/hooks/commit-msg"
+  echo "   # For per-project installation:"
+  echo "   cd /path/to/project && bash $SCRIPT_DIR/install.sh"
 fi
 
 echo ""
@@ -86,9 +125,11 @@ echo "What was installed:"
 echo "  1. Claude Code skill for GitHub security guardrails"
 echo "  2. Pre-commit hook (blocks secrets and .env files)"
 echo "  3. Commit-msg hook (blocks AI references in commits)"
+echo "  4. Pre-push hook (final guard — scans all commits for AI references)"
 echo ""
 echo "The hooks will automatically:"
 echo "  • Block .env files from being committed"
 echo "  • Detect hardcoded API keys and secrets"
 echo "  • Prevent commit messages mentioning AI/Claude"
+echo "  • Block pushes containing AI contributor references"
 echo ""

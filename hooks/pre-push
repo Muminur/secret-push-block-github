@@ -1,0 +1,72 @@
+#!/bin/sh
+
+# =============================================================================
+# Secret Push Block - Pre-push Hook
+# https://github.com/Muminur/secret-push-block-github
+# =============================================================================
+# Final guard: scans ALL commits being pushed for AI/Claude references
+# in commit messages AND for Co-Authored-By lines. Blocks push if found.
+# =============================================================================
+
+echo "🔒 Running pre-push checks..."
+
+# Remote and URL passed as arguments
+remote="$1"
+url="$2"
+
+FORBIDDEN_PATTERNS="[Cc]laude|[Aa]nthropic|[Cc]o-[Aa]uthored-[Bb]y:.*[Cc]laude|[Cc]o-[Aa]uthored-[Bb]y:.*[Aa]nthropic|[Aa][Ii]-[Gg]enerated|[Aa][Ii]-[Aa]ssisted|[Cc]hat[Gg][Pp][Tt]|[Gg][Pp][Tt]-[34]|[Oo]pen[Aa][Ii]|noreply@anthropic"
+
+# Read each ref being pushed
+while read local_ref local_sha remote_ref remote_sha; do
+  # Skip delete operations
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    continue
+  fi
+
+  # Determine range of commits to check
+  if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+    # New branch — check all commits
+    range="$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+
+  # Check each commit message in the range
+  VIOLATIONS=$(git log "$range" --format="%H %s%n%b" 2>/dev/null | grep -E "$FORBIDDEN_PATTERNS" || true)
+
+  if [ -n "$VIOLATIONS" ]; then
+    echo ""
+    echo "❌ ERROR: AI/Claude references found in commits being pushed!"
+    echo ""
+    echo "Violations:"
+    echo "$VIOLATIONS"
+    echo ""
+    echo "Fix: Rewrite commit messages to remove AI references:"
+    echo "  git rebase -i <commit>^"
+    echo "  # Change 'pick' to 'reword' for the offending commit(s)"
+    echo ""
+    echo "  Or use filter-branch to strip Co-Authored-By lines:"
+    echo "  git filter-branch --msg-filter 'sed \"/Co-Authored-By:.*[Cc]laude/d\"' --force -- \$range"
+    echo ""
+    exit 1
+  fi
+
+  # Check commit authors and committers
+  AUTHOR_VIOLATIONS=$(git log "$range" --format="%an <%ae>" 2>/dev/null | grep -iE "claude|anthropic|noreply@anthropic" || true)
+
+  if [ -n "$AUTHOR_VIOLATIONS" ]; then
+    echo ""
+    echo "❌ ERROR: AI/Claude found as commit author!"
+    echo ""
+    echo "Authors:"
+    echo "$AUTHOR_VIOLATIONS"
+    echo ""
+    echo "Fix: Rewrite commit authorship:"
+    echo "  git filter-branch --env-filter 'export GIT_AUTHOR_NAME=\"YourName\"' -- \$range"
+    echo ""
+    exit 1
+  fi
+
+done
+
+echo "✅ Pre-push checks passed."
